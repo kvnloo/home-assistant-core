@@ -514,18 +514,17 @@ class ZWaveClimate(ZWaveBaseEntity, ClimateEntity):
         Z-Wave derives the encoded precision from the float itself, so an
         unrounded unit conversion becomes a 4-byte payload some nodes
         mis-parse. Fahrenheit thermostats step in half degrees at best.
-        Precision for other units is left to Z-Wave JS. Clamp afterwards in
-        case rounding pushed an already-validated value outside the device's
-        range.
+        Precision for other units is left to Z-Wave JS. Clamp to the setpoint's
+        own range in every unit, since the range validated for the entity may be
+        wider than this setpoint's.
         """
         setpoint_unit = _get_temperature_unit(setpoint) or self.native_temperature_unit
         if setpoint_unit != self.native_temperature_unit:
             temp = TemperatureConverter.convert(
                 temp, self.native_temperature_unit, setpoint_unit
             )
-        if setpoint_unit != UnitOfTemperature.FAHRENHEIT:
-            return temp
-        rounded = round(temp * 2) / 2
+        if setpoint_unit == UnitOfTemperature.FAHRENHEIT:
+            temp = round(temp * 2) / 2
         # Clamp to the setpoint's own limits (already in its unit). Fall back to
         # the entity limits when the device reports none.
         min_temp = setpoint.metadata.min
@@ -538,7 +537,7 @@ class ZWaveClimate(ZWaveBaseEntity, ClimateEntity):
             max_temp = TemperatureConverter.convert(
                 self.max_temp, self.native_temperature_unit, setpoint_unit
             )
-        return min(max(rounded, min_temp), max_temp)
+        return min(max(temp, min_temp), max_temp)
 
     @override
     async def async_set_temperature(self, **kwargs: Any) -> None:

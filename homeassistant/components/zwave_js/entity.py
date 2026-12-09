@@ -388,6 +388,10 @@ class ZWaveBaseEntity(Entity):
         """
         value = event_data["value"]
         if value.value_id != self.info.primary_value.value_id:
+            if value.value_id in self.watched_value_ids:
+                # Metadata such as the unit feeds state derived from watched values
+                self.on_value_update()
+                self.async_write_ha_state()
             return
 
         if not self.should_rediscover_on_metadata_update():

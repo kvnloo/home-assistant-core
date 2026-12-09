@@ -1961,3 +1961,109 @@ async def test_heat_cool_mixed_unit_cooling_setpoint_clamps_to_own_minimum(
     assert len(client.async_send_command.call_args_list) == 2
     assert client.async_send_command.call_args_list[0][0][0]["value"] == 10
     assert client.async_send_command.call_args_list[1][0][0]["value"] == 60.2
+
+
+async def test_heat_cool_mixed_unit_celsius_cooling_setpoint_clamps_to_own_maximum(
+    hass: HomeAssistant,
+    client: MagicMock,
+    climate_radio_thermostat_ct100_plus_state: NodeDataType,
+    integration: MockConfigEntry,
+) -> None:
+    """Test a Celsius setpoint is clamped to its own limits, not the entity's."""
+    hass.config.units = US_CUSTOMARY_SYSTEM
+    node_state = copy.deepcopy(climate_radio_thermostat_ct100_plus_state)
+    for value_data in node_state["values"]:
+        if (
+            value_data["commandClass"] == CommandClass.THERMOSTAT_SETPOINT
+            and value_data["propertyKey"] == 1
+        ):
+            value_data["value"] = 70
+            value_data["metadata"]["unit"] = UnitOfTemperature.FAHRENHEIT
+            value_data["metadata"]["min"] = 32
+            value_data["metadata"]["max"] = 122
+        elif (
+            value_data["commandClass"] == CommandClass.THERMOSTAT_SETPOINT
+            and value_data["propertyKey"] == 2
+        ):
+            value_data["value"] = 25
+            value_data["metadata"]["unit"] = UnitOfTemperature.CELSIUS
+            value_data["metadata"]["min"] = 15
+            value_data["metadata"]["max"] = 30
+        elif value_data["commandClass"] == CommandClass.THERMOSTAT_MODE:
+            value_data["value"] = 3  # AUTO / heat_cool
+
+    node = Node(client, node_state)
+    client.driver.controller.emit("node added", {"node": node})
+    await hass.async_block_till_done()
+
+    client.async_send_command.reset_mock()
+    await hass.services.async_call(
+        CLIMATE_DOMAIN,
+        ClimateService.SET_TEMPERATURE,
+        {
+            TargetKey.ENTITY_ID: CLIMATE_RADIO_THERMOSTAT_ENTITY,
+            ClimateServiceArgument.TARGET_TEMP_LOW: 70,
+            ClimateServiceArgument.TARGET_TEMP_HIGH: 90,  # ~32.2 C, above 30 C
+        },
+        blocking=True,
+    )
+    assert len(client.async_send_command.call_args_list) == 2
+    assert client.async_send_command.call_args_list[0][0][0]["value"] == 70
+    assert client.async_send_command.call_args_list[1][0][0]["value"] == 30
+
+
+async def test_current_temperature_unit_metadata_update_refreshes_state(
+    hass: HomeAssistant,
+    client: MagicMock,
+    climate_radio_thermostat_ct100_plus_state: NodeDataType,
+    integration: MockConfigEntry,
+) -> None:
+    """Test a unit change on the current temperature value refreshes state at once."""
+    hass.config.units = METRIC_SYSTEM
+    node_state = copy.deepcopy(climate_radio_thermostat_ct100_plus_state)
+    for value_data in node_state["values"]:
+        if (
+            value_data["commandClass"] == CommandClass.SENSOR_MULTILEVEL
+            and value_data["property"] == "Air temperature"
+        ):
+            value_data["value"] = 68
+            value_data["metadata"]["unit"] = UnitOfTemperature.FAHRENHEIT
+
+    node = Node(client, node_state)
+    client.driver.controller.emit("node added", {"node": node})
+    await hass.async_block_till_done()
+
+    state = hass.states.get(CLIMATE_RADIO_THERMOSTAT_ENTITY)
+    assert state
+    assert state.attributes[ClimateEntityStateAttribute.CURRENT_TEMPERATURE] == 20.0
+
+    # The unit flips to Celsius with no accompanying "value updated" event.
+    node.receive_event(
+        Event(
+            type="metadata updated",
+            data={
+                "source": "node",
+                "event": "metadata updated",
+                "nodeId": 13,
+                "args": {
+                    "commandClassName": "Multilevel Sensor",
+                    "commandClass": 49,
+                    "endpoint": 1,
+                    "property": "Air temperature",
+                    "propertyName": "Air temperature",
+                    "metadata": {
+                        "type": "number",
+                        "readable": True,
+                        "writeable": False,
+                        "label": "Air temperature",
+                        "unit": UnitOfTemperature.CELSIUS,
+                    },
+                },
+            },
+        )
+    )
+    await hass.async_block_till_done()
+
+    state = hass.states.get(CLIMATE_RADIO_THERMOSTAT_ENTITY)
+    assert state
+    assert state.attributes[ClimateEntityStateAttribute.CURRENT_TEMPERATURE] == 68.0

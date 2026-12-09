@@ -1659,6 +1659,81 @@ async def test_restore_state(
     )
 
 
+@pytest.mark.parametrize(
+    "style", [ConfigurationStyle.MODERN, ConfigurationStyle.TRIGGER]
+)
+@pytest.mark.parametrize(
+    "config",
+    [
+        {
+            "state": "{{ states('sensor.test_state') }}",
+            "device_class": "humidity",
+            "unit_of_measurement": "%",
+            "attributes": (
+                "{{ {"
+                "'plus_one': states('sensor.test_attribute') | int(0) + 1,"
+                "'plus_two': states('sensor.test_attribute') | int(0) + 2"
+                "} }}"
+            ),
+        },
+    ],
+)
+async def test_restore_state_attributes_template(
+    hass: HomeAssistant, style: ConfigurationStyle, config: ConfigType
+) -> None:
+    """Test restoring attributes configured as a single template."""
+    # Ensure the initial state is None so that restore data is honored
+    await async_trigger(hass, TEST_STATE_SENSOR, None)
+
+    setup_mock_template_entity_restore_state(
+        hass,
+        TEST_SENSOR,
+        "not 44",
+        saved_extra_data={
+            "native_value": 44,
+            "native_unit_of_measurement": None,
+        },
+        saved_attributes={
+            "plus_one": 55,
+            "plus_two": 56,
+            # Owned by the platform, must not be restored as an attribute
+            "state_class": "total",
+        },
+    )
+    await setup_restore_template_entity(
+        hass,
+        TEST_SENSOR,
+        style,
+        config,
+        "is_state('sensor.test_attribute', '2')",
+    )
+
+    state = assert_state_and_attributes(
+        hass,
+        TEST_SENSOR,
+        "44",
+        {"plus_one": 55, "plus_two": 56, **RESTORE_STATE_SAVED_ATTRIBUTES},
+    )
+    assert "state_class" not in state.attributes
+
+    # Newly rendered values replace the restored ones
+    next_state = "2"
+    await async_trigger(hass, TEST_STATE_SENSOR, next_state)
+    await async_trigger(hass, TEST_ATTRIBUTE_ENTITY_ID, next_state)
+
+    state = assert_state_and_attributes(
+        hass,
+        TEST_SENSOR,
+        next_state,
+        expected_attributes={
+            "plus_one": 3,
+            "plus_two": 4,
+            **RESTORE_STATE_UPDATED_ATTRIBUTES,
+        },
+    )
+    assert "state_class" not in state.attributes
+
+
 @pytest.mark.parametrize(("count", "domain"), [(1, "template")])
 @pytest.mark.parametrize(
     "config",

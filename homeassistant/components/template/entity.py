@@ -452,3 +452,15 @@ class AbstractTemplateEntity(Entity):
                 if attr not in last_state.attributes:
                     continue
                 self._attr_extra_state_attributes[attr] = last_state.attributes[attr]
+        # Restore attributes from a single attributes template. The keys are not
+        # known until the template renders, so restore everything that is not
+        # built in or owned by the platform.
+        elif self._attributes_template:
+            skipped = {str(attr) for attr in EntityStateAttribute}
+            if self._blocked_attributes:
+                skipped |= self._blocked_attributes.blocked(last_state.attributes)
+            self._attr_extra_state_attributes = {
+                attr: value
+                for attr, value in last_state.attributes.items()
+                if attr not in skipped
+            }

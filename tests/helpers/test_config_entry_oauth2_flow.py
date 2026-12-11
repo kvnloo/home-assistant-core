@@ -452,6 +452,7 @@ async def test_abort_if_oauth_error(
     local_impl: config_entry_oauth2_flow.LocalOAuth2Implementation,
     hass_client_no_auth: ClientSessionGenerator,
     aioclient_mock: AiohttpClientMocker,
+    caplog: pytest.LogCaptureFixture,
     expires_in_dict: dict[str, str],
 ) -> None:
     """Check bad oauth token."""
@@ -506,6 +507,11 @@ async def test_abort_if_oauth_error(
 
     assert result["type"] is data_entry_flow.FlowResultType.ABORT
     assert result["reason"] == "oauth_error"
+    # Token values must never be written to the log
+    assert ACCESS_TOKEN_1 not in caplog.text
+    assert REFRESH_TOKEN not in caplog.text
+    if not expires_in_dict:
+        assert "Invalid token: missing expires_in" in caplog.text
 
 
 @pytest.mark.usefixtures("current_request_with_host")

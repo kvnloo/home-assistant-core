@@ -913,7 +913,10 @@ class AbstractOAuth2FlowHandler(AbstractOAuth2BaseFlowHandler, metaclass=ABCMeta
             return self.async_abort(reason="oauth_failed")
 
         if "expires_in" not in token:
-            _LOGGER.warning("Invalid token: %s", token)
+            _LOGGER.warning(
+                "Invalid token: missing expires_in, response keys: %s",
+                sorted(token),
+            )
             return self.async_abort(reason="oauth_error")
 
         # Force int for non-compliant oauth2 providers
